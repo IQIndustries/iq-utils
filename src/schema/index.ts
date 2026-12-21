@@ -53,6 +53,26 @@ export const CommonMetaIds = z.enum([
 ]);
 export type CommonMetaIds = z.infer<typeof CommonMetaIds>;
 
+// Kept apart from CommonMetaIds: getSocialsCount counts every CommonMetaIds field as a social link.
+export const ProfileMetaIds = z.enum([
+	"full_name",
+	"nationality",
+	"education",
+	"current_roles",
+	"founded_organizations",
+	"mainnet_launch",
+	"developed_by",
+	"governance",
+	"total_funding",
+	"organization_type",
+	"key_people",
+	"main_products",
+	"issuer",
+	"token_standard",
+	"organizer",
+]);
+export type ProfileMetaIds = z.infer<typeof ProfileMetaIds>;
+
 export const EditSpecificMetaIds = z.enum(["previous_cid", "commit-message"]);
 export type EditSpecificMetaIds = z.infer<typeof EditSpecificMetaIds>;
 
@@ -187,6 +207,88 @@ export const Category = z.enum([
 	"events",
 ]);
 export type Category = z.infer<typeof Category>;
+
+export const ProfileMetaIdsByCategory: Record<Category, ProfileMetaIds[]> = {
+	people: [
+		"full_name",
+		"nationality",
+		"education",
+		"current_roles",
+		"founded_organizations",
+	],
+	"projects-and-protocols": [
+		"mainnet_launch",
+		"developed_by",
+		"governance",
+		"total_funding",
+	],
+	organizations: ["organization_type", "key_people", "main_products"],
+	cryptoassets: ["issuer", "token_standard"],
+	"exchanges-and-marketplaces": ["main_products"],
+	events: ["organizer"],
+};
+
+// Same rule as ep-api checkId: a lowercase slug of at most 60 characters.
+const WikiId = z
+	.string()
+	.max(60)
+	.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+
+export const ProfileEntry = z.object({
+	name: z.string().min(1).max(100),
+	role: z.string().max(60).optional(),
+	wiki: WikiId.optional(),
+});
+export type ProfileEntry = z.infer<typeof ProfileEntry>;
+
+const isRealDate = (value: string) => {
+	const [year, month = 1, day = 1] = value.split("-").map(Number);
+	const date = new Date(Date.UTC(year, month - 1, day));
+	return (
+		date.getUTCFullYear() === year &&
+		date.getUTCMonth() === month - 1 &&
+		date.getUTCDate() === day
+	);
+};
+
+const profileText = (max: number) => z.string().max(max);
+
+const profileDate = z
+	.string()
+	.regex(/^\d{4}(-\d{2}(-\d{2})?)?$/)
+	.refine(isRealDate);
+
+/** A JSON array of entries, stored as a string like references. */
+export const profileEntries = (max = Number.POSITIVE_INFINITY) =>
+	z
+		.string()
+		.transform((value, ctx) => {
+			try {
+				return JSON.parse(value) as unknown;
+			} catch {
+				ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid JSON" });
+				return z.NEVER;
+			}
+		})
+		.pipe(z.array(ProfileEntry).max(max));
+
+export const ProfileMetaValues: Record<ProfileMetaIds, z.ZodTypeAny> = {
+	full_name: profileText(100),
+	nationality: profileText(100),
+	education: profileText(254),
+	current_roles: profileEntries(10),
+	founded_organizations: profileEntries(20),
+	mainnet_launch: profileDate,
+	developed_by: profileEntries(10),
+	governance: profileText(100),
+	total_funding: profileText(100),
+	organization_type: profileText(60),
+	key_people: profileEntries(10),
+	main_products: profileEntries(10),
+	issuer: profileEntries(3),
+	token_standard: profileText(100),
+	organizer: profileEntries(5),
+};
 
 /**
  * ==============================

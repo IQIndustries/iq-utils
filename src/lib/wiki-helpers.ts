@@ -8,12 +8,18 @@ import {
 	WIKI_CONTENT_MIN_WORDS,
 } from "../data/constants";
 import {
+	type Category,
 	CommonMetaIds,
 	EditSpecificMetaIds,
 	type Media,
 	MediaSource,
 	MediaType,
 	type MetaData,
+	type ProfileEntry,
+	ProfileMetaIds,
+	ProfileMetaIdsByCategory,
+	ProfileMetaValues,
+	profileEntries,
 	Tag,
 	Wiki,
 } from "../schema";
@@ -156,6 +162,7 @@ export async function transformAndFilterMetadata(
 	const validIds = new Set([
 		...CommonMetaIds.options,
 		...EditSpecificMetaIds.options,
+		...ProfileMetaIds.options,
 		...explorers.map((e) => e.id),
 	]);
 
@@ -172,6 +179,37 @@ export async function transformAndFilterMetadata(
 
 		return true;
 	});
+}
+
+/**
+ * Reads an entries field, such as key_people, without parsing JSON by hand.
+ * @returns The entries, or an empty array when the value is missing or invalid.
+ */
+export function parseProfileEntries(value: unknown): ProfileEntry[] {
+	const result = profileEntries().safeParse(value);
+	return result.success ? result.data : [];
+}
+
+/**
+ * Finds the first profile field whose value fails its check, or whose id
+ * none of the wiki's categories allow. An empty value means no value.
+ * @returns The bad id, or undefined when every profile field is valid.
+ */
+export function getInvalidProfileMetaId(
+	metadata: MetaData[],
+	categories: { id: string }[],
+): ProfileMetaIds | undefined {
+	const allowed = new Set(
+		categories.flatMap((c) => ProfileMetaIdsByCategory[c.id as Category] ?? []),
+	);
+	for (const meta of metadata) {
+		const id = ProfileMetaIds.safeParse(meta.id);
+		if (!id.success || meta.value === "" || meta.value == null) continue;
+		if (!allowed.has(id.data)) return id.data;
+		if (!ProfileMetaValues[id.data].safeParse(meta.value).success)
+			return id.data;
+	}
+	return undefined;
 }
 
 // ===============================
