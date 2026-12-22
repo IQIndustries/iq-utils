@@ -8,6 +8,7 @@ import {
 	WIKI_TITLE_MAX_LENGTH,
 } from "../data/constants";
 import {
+	getProfileMetaError,
 	transformAndFilterMetadata,
 	containsOnlyVerifiedLinks,
 	hasAtLeastOneReference,
@@ -234,14 +235,30 @@ export const ProfileMetaIdsByCategory: Record<Category, ProfileMetaIds[]> = {
 // Same rule as ep-api checkId: a lowercase slug of at most 60 characters.
 const WikiId = z
 	.string()
-	.max(60)
-	.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+	.max(60, "wiki must be at most 60 characters")
+	.regex(
+		/^[a-z0-9]+(-[a-z0-9]+)*$/,
+		"wiki must be a lowercase wiki id, such as dan-larimer",
+	);
 
-export const ProfileEntry = z.object({
-	name: z.string().min(1).max(100),
-	role: z.string().max(60).optional(),
-	wiki: WikiId.optional(),
-});
+// SOPHIA's drafting schemas use null for "none", so null counts as missing.
+const optionalEntryValue = <T extends z.ZodTypeAny>(schema: T) =>
+	schema.nullish().transform((value) => value ?? undefined);
+
+export const ProfileEntry = z.object(
+	{
+		name: z
+			.string()
+			.trim()
+			.min(1, "name must not be blank")
+			.max(100, "name must be at most 100 characters"),
+		role: optionalEntryValue(
+			z.string().trim().max(60, "role must be at most 60 characters"),
+		),
+		wiki: optionalEntryValue(WikiId),
+	},
+	{ invalid_type_error: "must be an object with a name" },
+);
 export type ProfileEntry = z.infer<typeof ProfileEntry>;
 
 const isRealDate = (value: string) => {
@@ -254,27 +271,42 @@ const isRealDate = (value: string) => {
 	);
 };
 
-const profileText = (max: number) => z.string().max(max);
+const profileString = () =>
+	z.string({ invalid_type_error: "must be a string" });
 
-const profileDate = z
-	.string()
-	.regex(/^\d{4}(-\d{2}(-\d{2})?)?$/)
-	.refine(isRealDate);
+const profileText = (max: number) =>
+	profileString()
+		.trim()
+		.min(1, "must not be blank")
+		.max(max, `must be at most ${max} characters`);
+
+const profileDate = profileString()
+	.regex(/^\d{4}(-\d{2}(-\d{2})?)?$/, "must be YYYY, YYYY-MM or YYYY-MM-DD")
+	.refine(isRealDate, "must be a real date");
 
 /** A JSON array of entries, stored as a string like references. */
 export const profileEntries = (max = Number.POSITIVE_INFINITY) =>
-	z
-		.string()
-		.max(PROFILE_ENTRIES_MAX_LENGTH)
+	profileString()
+		.max(
+			PROFILE_ENTRIES_MAX_LENGTH,
+			`must be at most ${PROFILE_ENTRIES_MAX_LENGTH} characters`,
+		)
 		.transform((value, ctx) => {
 			try {
 				return JSON.parse(value) as unknown;
 			} catch {
-				ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid JSON" });
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: "must be a JSON array",
+				});
 				return z.NEVER;
 			}
 		})
-		.pipe(z.array(ProfileEntry).max(max));
+		.pipe(
+			z
+				.array(ProfileEntry, { invalid_type_error: "must be a JSON array" })
+				.max(max, `must have at most ${max} entries`),
+		);
 
 export const ProfileMetaValues: Record<ProfileMetaIds, z.ZodTypeAny> = {
 	full_name: profileText(100),
@@ -409,6 +441,12 @@ export const Wiki = z
 		metadata: z
 			.array(MetaData)
 			.refine(hasAtLeastOneReference, "Please add at least one citation")
+			.superRefine((metadata, ctx) => {
+				const error = getProfileMetaError(metadata);
+				if (error) {
+					ctx.addIssue({ code: z.ZodIssueCode.custom, message: error.message });
+				}
+			})
 			.transform(transformAndFilterMetadata),
 		events: z.array(BaseEvents).nullish(),
 		user: z.object({ id: z.string() }),

@@ -9,11 +9,7 @@ import {
 	WHITELISTED_LINK_NAMES,
 } from "../data/constants";
 import { CommonMetaIds, MediaSource, MediaType, type Wiki } from "../schema";
-import {
-	countWords,
-	getInvalidProfileMetaId,
-	isValidUrl,
-} from "./wiki-helpers";
+import { countWords, getProfileMetaError, isValidUrl } from "./wiki-helpers";
 
 /**
  * Checks if all content links in the given text are verified.
@@ -215,12 +211,9 @@ export const validateWiki = (wiki: Wiki) => {
 		return { isValid: false, error: "Please add at least one citation" };
 	}
 
-	const invalidProfileMetaId = getInvalidProfileMetaId(wiki.metadata);
-	if (invalidProfileMetaId) {
-		return {
-			isValid: false,
-			error: `The ${invalidProfileMetaId} field has an invalid value`,
-		};
+	const profileMetaError = getProfileMetaError(wiki.metadata);
+	if (profileMetaError) {
+		return { isValid: false, error: profileMetaError.message };
 	}
 
 	if (isEventUrlMissing(wiki)) {

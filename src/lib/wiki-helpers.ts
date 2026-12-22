@@ -191,16 +191,22 @@ export function parseProfileEntries(value: unknown): ProfileEntry[] {
 /**
  * Finds the first profile field whose value fails its check.
  * An empty value means no value. The wiki's category is not checked.
- * @returns The bad id, or undefined when every profile field is valid.
+ * @returns The bad id and a message such as "key_people: must have at most
+ * 10 entries", or undefined when every profile field is valid.
  */
-export function getInvalidProfileMetaId(
+export function getProfileMetaError(
 	metadata: MetaData[],
-): ProfileMetaIds | undefined {
+): { id: ProfileMetaIds; message: string } | undefined {
 	for (const meta of metadata) {
 		const id = ProfileMetaIds.safeParse(meta.id);
 		if (!id.success || meta.value === "" || meta.value == null) continue;
-		if (!ProfileMetaValues[id.data].safeParse(meta.value).success)
-			return id.data;
+		const result = ProfileMetaValues[id.data].safeParse(meta.value);
+		if (!result.success) {
+			const [issue] = result.error.issues;
+			const index = issue.path[0];
+			const entry = typeof index === "number" ? `entry ${index + 1}: ` : "";
+			return { id: id.data, message: `${id.data}: ${entry}${issue.message}` };
+		}
 	}
 	return undefined;
 }

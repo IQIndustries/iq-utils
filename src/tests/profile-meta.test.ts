@@ -1,37 +1,45 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PROFILE_ENTRIES_MAX_LENGTH } from "../data/constants";
 import { validateWiki } from "../lib/check-wiki-validity";
 import {
 	api,
-	getInvalidProfileMetaId,
+	getProfileMetaError,
 	parseProfileEntries,
 	transformAndFilterMetadata,
 } from "../lib/wiki-helpers";
-import { PROFILE_ENTRIES_MAX_LENGTH } from "../data/constants";
-import type { Wiki } from "../schema";
+import { Wiki } from "../schema";
 
 const meta = (id: string, value: string) => [{ id, value }];
+const error = (id: string, value: string) =>
+	getProfileMetaError(meta(id, value))?.message;
 const entries = (n: number) =>
 	JSON.stringify(Array.from({ length: n }, (_, i) => ({ name: `N${i}` })));
 
-describe("getInvalidProfileMetaId", () => {
-	it("checks text length", () => {
-		expect(getInvalidProfileMetaId(meta("full_name", "Dan"))).toBe(undefined);
-		expect(getInvalidProfileMetaId(meta("full_name", "x".repeat(101)))).toBe(
-			"full_name",
+beforeEach(() => {
+	vi.spyOn(api, "post").mockResolvedValue({
+		data: { data: { explorers: [] } },
+	});
+});
+
+describe("getProfileMetaError", () => {
+	it("checks text", () => {
+		expect(error("full_name", "Dan")).toBe(undefined);
+		expect(error("full_name", "x".repeat(101))).toBe(
+			"full_name: must be at most 100 characters",
 		);
+		expect(error("full_name", "   ")).toBe("full_name: must not be blank");
 	});
 
 	it("checks dates", () => {
 		for (const ok of ["2019", "2019-05", "2024-02-29"]) {
-			expect(getInvalidProfileMetaId(meta("mainnet_launch", ok))).toBe(
-				undefined,
-			);
+			expect(error("mainnet_launch", ok)).toBe(undefined);
 		}
 		for (const bad of ["May 2019", "2019-13", "2023-02-29", "19-05"]) {
-			expect(getInvalidProfileMetaId(meta("mainnet_launch", bad))).toBe(
-				"mainnet_launch",
-			);
+			expect(error("mainnet_launch", bad)).toMatch(/^mainnet_launch: /);
 		}
+		expect(error("mainnet_launch", "2023-02-29")).toBe(
+			"mainnet_launch: must be a real date",
+		);
 	});
 
 	it("checks entries", () => {
@@ -39,22 +47,36 @@ describe("getInvalidProfileMetaId", () => {
 			{ name: "Brendan Blumer", role: "CEO", wiki: "brendan-blumer" },
 			{ name: "No Wiki Person" },
 		]);
-		expect(getInvalidProfileMetaId(meta("key_people", ok))).toBe(undefined);
-		expect(getInvalidProfileMetaId(meta("key_people", entries(10)))).toBe(
-			undefined,
-		);
+		expect(error("key_people", ok)).toBe(undefined);
+		expect(error("key_people", entries(10))).toBe(undefined);
 		for (const bad of [
 			"not json",
 			"{}",
-			entries(11),
 			JSON.stringify([{ name: "" }]),
+			JSON.stringify([{ name: "   " }]),
 			JSON.stringify([{ name: "A", role: "r".repeat(61) }]),
-			JSON.stringify([{ name: "A", wiki: "Not A Slug" }]),
 		]) {
-			expect(getInvalidProfileMetaId(meta("key_people", bad))).toBe(
-				"key_people",
-			);
+			expect(error("key_people", bad)).toMatch(/^key_people: /);
 		}
+	});
+
+	it("says what is wrong", () => {
+		expect(error("key_people", entries(11))).toBe(
+			"key_people: must have at most 10 entries",
+		);
+		expect(error("key_people", "not json")).toBe(
+			"key_people: must be a JSON array",
+		);
+		const badWiki = [{ name: "A" }, { name: "B", wiki: "Not A Slug" }];
+		expect(error("key_people", JSON.stringify(badWiki))).toBe(
+			"key_people: entry 2: wiki must be a lowercase wiki id, such as dan-larimer",
+		);
+	});
+
+	it("treats a null role or wiki as missing", () => {
+		const value = JSON.stringify([{ name: "A", role: "CEO", wiki: null }]);
+		expect(error("key_people", value)).toBe(undefined);
+		expect(parseProfileEntries(value)).toEqual([{ name: "A", role: "CEO" }]);
 	});
 
 	it("rejects entries longer than PROFILE_ENTRIES_MAX_LENGTH", () => {
@@ -65,20 +87,20 @@ describe("getInvalidProfileMetaId", () => {
 		};
 		const value = JSON.stringify(Array(10).fill(full));
 		expect(value.length).toBeGreaterThan(PROFILE_ENTRIES_MAX_LENGTH);
-		expect(getInvalidProfileMetaId(meta("key_people", value))).toBe(
-			"key_people",
+		expect(error("key_people", value)).toBe(
+			`key_people: must be at most ${PROFILE_ENTRIES_MAX_LENGTH} characters`,
 		);
 	});
 
 	it("ignores empty values and non-profile ids", () => {
-		expect(getInvalidProfileMetaId(meta("full_name", ""))).toBe(undefined);
-		expect(getInvalidProfileMetaId(meta("website", "x"))).toBe(undefined);
+		expect(error("full_name", "")).toBe(undefined);
+		expect(error("website", "x")).toBe(undefined);
 	});
 });
 
 describe("parseProfileEntries", () => {
 	it("returns entries, or an empty array for a bad value", () => {
-		expect(parseProfileEntries('[{"name":"EOSIO"}]')).toEqual([
+		expect(parseProfileEntries('[{"name":" EOSIO "}]')).toEqual([
 			{ name: "EOSIO" },
 		]);
 		expect(parseProfileEntries("oops")).toEqual([]);
@@ -88,9 +110,6 @@ describe("parseProfileEntries", () => {
 
 describe("transformAndFilterMetadata", () => {
 	it("keeps profile ids and drops unknown ids", async () => {
-		vi.spyOn(api, "post").mockResolvedValue({
-			data: { data: { explorers: [] } },
-		});
 		const result = await transformAndFilterMetadata([
 			{ id: "full_name", value: "Dan" },
 			{ id: "made_up_field", value: "x" },
@@ -99,33 +118,46 @@ describe("transformAndFilterMetadata", () => {
 	});
 });
 
-describe("validateWiki", () => {
-	const wiki = (metadata: { id: string; value: string }[]) =>
-		({
-			title: "Dan Larimer",
-			content: "word ".repeat(100),
-			images: [{ id: "x", type: "image/png" }],
-			categories: [{ id: "people", title: "People" }],
-			tags: [],
-			summary: "",
-			metadata: [
-				{ id: "references", value: '[{"description":"a"}]' },
-				...metadata,
-			],
-		}) as unknown as Wiki;
+const wiki = (metadata: { id: string; value: string }[]) => ({
+	id: "dan-larimer",
+	title: "Dan Larimer",
+	content: "word ".repeat(100),
+	summary: "",
+	images: [{ id: "x", type: "image/png" }],
+	categories: [{ id: "people", title: "People" }],
+	tags: [],
+	user: { id: "0x0" },
+	author: { id: "0x0" },
+	metadata: [{ id: "references", value: '[{"description":"a"}]' }, ...metadata],
+});
+const asWiki = (value: ReturnType<typeof wiki>) => value as unknown as Wiki;
 
-	it("passes valid profile fields and fails a bad one", () => {
-		expect(validateWiki(wiki(meta("full_name", "Daniel Larimer")))).toEqual({
+describe("validateWiki", () => {
+	it("passes valid profile fields and fails with the reason", () => {
+		expect(validateWiki(asWiki(wiki(meta("full_name", "Dan"))))).toEqual({
 			isValid: true,
 		});
-		expect(validateWiki(wiki(meta("key_people", "not json"))).isValid).toBe(
-			false,
-		);
+		expect(validateWiki(asWiki(wiki(meta("key_people", "not json"))))).toEqual({
+			isValid: false,
+			error: "key_people: must be a JSON array",
+		});
 	});
 
 	it("does not block a field left over from another category", () => {
-		expect(validateWiki(wiki(meta("key_people", "[]")))).toEqual({
+		expect(validateWiki(asWiki(wiki(meta("key_people", "[]"))))).toEqual({
 			isValid: true,
 		});
+	});
+});
+
+describe("Wiki schema", () => {
+	it("agrees with validateWiki on profile values", async () => {
+		const ok = await Wiki.safeParseAsync(wiki(meta("full_name", "Dan")));
+		expect(ok.success).toBe(true);
+		const bad = await Wiki.safeParseAsync(wiki(meta("key_people", "not json")));
+		expect(bad.success).toBe(false);
+		expect(bad.error?.issues[0].message).toBe(
+			"key_people: must be a JSON array",
+		);
 	});
 });
