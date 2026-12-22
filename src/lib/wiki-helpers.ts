@@ -8,7 +8,6 @@ import {
 	WIKI_CONTENT_MIN_WORDS,
 } from "../data/constants";
 import {
-	type Category,
 	CommonMetaIds,
 	EditSpecificMetaIds,
 	type Media,
@@ -17,7 +16,6 @@ import {
 	type MetaData,
 	type ProfileEntry,
 	ProfileMetaIds,
-	ProfileMetaIdsByCategory,
 	ProfileMetaValues,
 	profileEntries,
 	Tag,
@@ -191,21 +189,16 @@ export function parseProfileEntries(value: unknown): ProfileEntry[] {
 }
 
 /**
- * Finds the first profile field whose value fails its check, or whose id
- * none of the wiki's categories allow. An empty value means no value.
+ * Finds the first profile field whose value fails its check.
+ * An empty value means no value. The wiki's category is not checked.
  * @returns The bad id, or undefined when every profile field is valid.
  */
 export function getInvalidProfileMetaId(
 	metadata: MetaData[],
-	categories: { id: string }[],
 ): ProfileMetaIds | undefined {
-	const allowed = new Set(
-		categories.flatMap((c) => ProfileMetaIdsByCategory[c.id as Category] ?? []),
-	);
 	for (const meta of metadata) {
 		const id = ProfileMetaIds.safeParse(meta.id);
 		if (!id.success || meta.value === "" || meta.value == null) continue;
-		if (!allowed.has(id.data)) return id.data;
 		if (!ProfileMetaValues[id.data].safeParse(meta.value).success)
 			return id.data;
 	}

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
 	MAX_MEDIA_COUNT,
+	PROFILE_ENTRIES_MAX_LENGTH,
 	WIKI_CONTENT_MIN_WORDS,
 	WIKI_SUMMARY_MAX_LENGTH,
 	WIKI_TITLE_MAX_LENGTH,
@@ -208,6 +209,8 @@ export const Category = z.enum([
 ]);
 export type Category = z.infer<typeof Category>;
 
+// Readers show only these ids per category. Validation does not enforce it,
+// so a field left over from a category change never blocks publishing.
 export const ProfileMetaIdsByCategory: Record<Category, ProfileMetaIds[]> = {
 	people: [
 		"full_name",
@@ -262,6 +265,7 @@ const profileDate = z
 export const profileEntries = (max = Number.POSITIVE_INFINITY) =>
 	z
 		.string()
+		.max(PROFILE_ENTRIES_MAX_LENGTH)
 		.transform((value, ctx) => {
 			try {
 				return JSON.parse(value) as unknown;

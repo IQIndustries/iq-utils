@@ -215,14 +215,11 @@ export const validateWiki = (wiki: Wiki) => {
 		return { isValid: false, error: "Please add at least one citation" };
 	}
 
-	const invalidProfileMetaId = getInvalidProfileMetaId(
-		wiki.metadata,
-		wiki.categories,
-	);
+	const invalidProfileMetaId = getInvalidProfileMetaId(wiki.metadata);
 	if (invalidProfileMetaId) {
 		return {
 			isValid: false,
-			error: `The ${invalidProfileMetaId} field has an invalid value or does not belong to this category`,
+			error: `The ${invalidProfileMetaId} field has an invalid value`,
 		};
 	}
 
