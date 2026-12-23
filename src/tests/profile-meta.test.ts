@@ -79,6 +79,27 @@ describe("getProfileMetaError", () => {
 		expect(parseProfileEntries(value)).toEqual([{ name: "A", role: "CEO" }]);
 	});
 
+	it("treats an empty role or wiki as missing", () => {
+		const value = JSON.stringify([{ name: "A", role: "  ", wiki: "" }]);
+		expect(error("key_people", value)).toBe(undefined);
+		expect(parseProfileEntries(value)).toEqual([{ name: "A" }]);
+	});
+
+	it("names the entry field that is missing or not a string", () => {
+		expect(error("key_people", JSON.stringify([{ role: "CEO" }]))).toBe(
+			"key_people: entry 1: name is required",
+		);
+		expect(error("key_people", JSON.stringify([{ name: 5 }]))).toBe(
+			"key_people: entry 1: name must be a string",
+		);
+		expect(error("key_people", JSON.stringify([{ name: "A", role: 5 }]))).toBe(
+			"key_people: entry 1: role must be a string",
+		);
+		expect(error("key_people", JSON.stringify([{ name: "A", wiki: 5 }]))).toBe(
+			"key_people: entry 1: wiki must be a string",
+		);
+	});
+
 	it("rejects entries longer than PROFILE_ENTRIES_MAX_LENGTH", () => {
 		const full = {
 			name: "n".repeat(100),

@@ -234,26 +234,39 @@ export const ProfileMetaIdsByCategory: Record<Category, ProfileMetaIds[]> = {
 
 // Same rule as ep-api checkId: a lowercase slug of at most 60 characters.
 const WikiId = z
-	.string()
+	.string({ invalid_type_error: "wiki must be a string" })
 	.max(60, "wiki must be at most 60 characters")
 	.regex(
 		/^[a-z0-9]+(-[a-z0-9]+)*$/,
 		"wiki must be a lowercase wiki id, such as dan-larimer",
 	);
 
-// SOPHIA's drafting schemas use null for "none", so null counts as missing.
+// SOPHIA's drafting schemas use null for "none", and a cleared input sends "",
+// so both count as missing.
 const optionalEntryValue = <T extends z.ZodTypeAny>(schema: T) =>
-	schema.nullish().transform((value) => value ?? undefined);
+	z.preprocess(
+		(value) =>
+			value === null || (typeof value === "string" && value.trim() === "")
+				? undefined
+				: value,
+		schema.optional(),
+	);
 
 export const ProfileEntry = z.object(
 	{
 		name: z
-			.string()
+			.string({
+				required_error: "name is required",
+				invalid_type_error: "name must be a string",
+			})
 			.trim()
 			.min(1, "name must not be blank")
 			.max(100, "name must be at most 100 characters"),
 		role: optionalEntryValue(
-			z.string().trim().max(60, "role must be at most 60 characters"),
+			z
+				.string({ invalid_type_error: "role must be a string" })
+				.trim()
+				.max(60, "role must be at most 60 characters"),
 		),
 		wiki: optionalEntryValue(WikiId),
 	},
