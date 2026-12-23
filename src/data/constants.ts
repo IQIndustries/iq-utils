@@ -3,6 +3,8 @@ export const WIKI_CONTENT_MIN_WORDS = 100;
 export const WIKI_TITLE_MAX_LENGTH = 60;
 export const MEDIA_UPLOAD_PENDING_SUFFIX = "default";
 export const MAX_MEDIA_COUNT = 25;
+// ep-api and SOPHIA must accept entry fields up to this length, not the usual 254.
+export const PROFILE_ENTRIES_MAX_LENGTH = 2000;
 export const IPFS_HASH_LENGTH = 46;
 export const EditorContentOverride = "%OVERRIDE@EDITOR@MARKDOWN%";
 export const CreateNewWikiSlug = "/*CREATE+NEW+WIKI*/";

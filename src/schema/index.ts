@@ -2,11 +2,13 @@ import { z } from "zod";
 
 import {
 	MAX_MEDIA_COUNT,
+	PROFILE_ENTRIES_MAX_LENGTH,
 	WIKI_CONTENT_MIN_WORDS,
 	WIKI_SUMMARY_MAX_LENGTH,
 	WIKI_TITLE_MAX_LENGTH,
 } from "../data/constants";
 import {
+	getProfileMetaError,
 	transformAndFilterMetadata,
 	containsOnlyVerifiedLinks,
 	hasAtLeastOneReference,
@@ -52,6 +54,26 @@ export const CommonMetaIds = z.enum([
 	"rootdata_profile",
 ]);
 export type CommonMetaIds = z.infer<typeof CommonMetaIds>;
+
+// Kept apart from CommonMetaIds: getSocialsCount counts every CommonMetaIds field as a social link.
+export const ProfileMetaIds = z.enum([
+	"full_name",
+	"nationality",
+	"education",
+	"current_roles",
+	"founded_organizations",
+	"mainnet_launch",
+	"developed_by",
+	"governance",
+	"total_funding",
+	"organization_type",
+	"key_people",
+	"main_products",
+	"issuer",
+	"token_standard",
+	"organizer",
+]);
+export type ProfileMetaIds = z.infer<typeof ProfileMetaIds>;
 
 export const EditSpecificMetaIds = z.enum(["previous_cid", "commit-message"]);
 export type EditSpecificMetaIds = z.infer<typeof EditSpecificMetaIds>;
@@ -188,6 +210,135 @@ export const Category = z.enum([
 ]);
 export type Category = z.infer<typeof Category>;
 
+// Readers show only these ids per category. Validation does not enforce it,
+// so a field left over from a category change never blocks publishing.
+export const ProfileMetaIdsByCategory: Record<Category, ProfileMetaIds[]> = {
+	people: [
+		"full_name",
+		"nationality",
+		"education",
+		"current_roles",
+		"founded_organizations",
+	],
+	"projects-and-protocols": [
+		"mainnet_launch",
+		"developed_by",
+		"governance",
+		"total_funding",
+	],
+	organizations: ["organization_type", "key_people", "main_products"],
+	cryptoassets: ["issuer", "token_standard"],
+	"exchanges-and-marketplaces": ["main_products"],
+	events: ["organizer"],
+};
+
+// Same rule as ep-api checkId: a lowercase slug of at most 60 characters.
+const WikiId = z
+	.string({ invalid_type_error: "wiki must be a string" })
+	.max(60, "wiki must be at most 60 characters")
+	.regex(
+		/^[a-z0-9]+(-[a-z0-9]+)*$/,
+		"wiki must be a lowercase wiki id, such as dan-larimer",
+	);
+
+// SOPHIA's drafting schemas use null for "none", and a cleared input sends "",
+// so both count as missing.
+const optionalEntryValue = <T extends z.ZodTypeAny>(schema: T) =>
+	z.preprocess(
+		(value) =>
+			value === null || (typeof value === "string" && value.trim() === "")
+				? undefined
+				: value,
+		schema.optional(),
+	);
+
+export const ProfileEntry = z.object(
+	{
+		name: z
+			.string({
+				required_error: "name is required",
+				invalid_type_error: "name must be a string",
+			})
+			.trim()
+			.min(1, "name must not be blank")
+			.max(100, "name must be at most 100 characters"),
+		role: optionalEntryValue(
+			z
+				.string({ invalid_type_error: "role must be a string" })
+				.trim()
+				.max(60, "role must be at most 60 characters"),
+		),
+		wiki: optionalEntryValue(WikiId),
+	},
+	{ invalid_type_error: "must be an object with a name" },
+);
+export type ProfileEntry = z.infer<typeof ProfileEntry>;
+
+const isRealDate = (value: string) => {
+	const [year, month = 1, day = 1] = value.split("-").map(Number);
+	const date = new Date(Date.UTC(year, month - 1, day));
+	return (
+		date.getUTCFullYear() === year &&
+		date.getUTCMonth() === month - 1 &&
+		date.getUTCDate() === day
+	);
+};
+
+const profileString = () =>
+	z.string({ invalid_type_error: "must be a string" });
+
+const profileText = (max: number) =>
+	profileString()
+		.trim()
+		.min(1, "must not be blank")
+		.max(max, `must be at most ${max} characters`);
+
+const profileDate = profileString()
+	.regex(/^\d{4}(-\d{2}(-\d{2})?)?$/, "must be YYYY, YYYY-MM or YYYY-MM-DD")
+	.refine(isRealDate, "must be a real date");
+
+/** A JSON array of entries, stored as a string like references. */
+export const profileEntries = (max = Number.POSITIVE_INFINITY) =>
+	profileString()
+		.max(
+			PROFILE_ENTRIES_MAX_LENGTH,
+			`must be at most ${PROFILE_ENTRIES_MAX_LENGTH} characters`,
+		)
+		.transform((value, ctx) => {
+			try {
+				return JSON.parse(value) as unknown;
+			} catch {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: "must be a JSON array",
+				});
+				return z.NEVER;
+			}
+		})
+		.pipe(
+			z
+				.array(ProfileEntry, { invalid_type_error: "must be a JSON array" })
+				.max(max, `must have at most ${max} entries`),
+		);
+
+export const ProfileMetaValues: Record<ProfileMetaIds, z.ZodTypeAny> = {
+	full_name: profileText(100),
+	nationality: profileText(100),
+	education: profileText(254),
+	current_roles: profileEntries(10),
+	founded_organizations: profileEntries(20),
+	mainnet_launch: profileDate,
+	developed_by: profileEntries(10),
+	governance: profileText(100),
+	total_funding: profileText(100),
+	organization_type: profileText(60),
+	key_people: profileEntries(10),
+	main_products: profileEntries(10),
+	issuer: profileEntries(3),
+	token_standard: profileText(100),
+	organizer: profileEntries(5),
+};
+
 /**
  * ==============================
  * ===== Supporting Schemas =====
@@ -303,6 +454,12 @@ export const Wiki = z
 		metadata: z
 			.array(MetaData)
 			.refine(hasAtLeastOneReference, "Please add at least one citation")
+			.superRefine((metadata, ctx) => {
+				const error = getProfileMetaError(metadata);
+				if (error) {
+					ctx.addIssue({ code: z.ZodIssueCode.custom, message: error.message });
+				}
+			})
 			.transform(transformAndFilterMetadata),
 		events: z.array(BaseEvents).nullish(),
 		user: z.object({ id: z.string() }),
