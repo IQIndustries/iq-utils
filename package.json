@@ -5,7 +5,10 @@
 	"main": "dist/index.js",
 	"module": "dist/index.mjs",
 	"typings": "dist/index.d.ts",
-	"repository": "https://github.com/EveripediaNetwork/iq-utils",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/IQIndustries/iq-utils.git"
+	},
 	"license": "MIT",
 	"keywords": [],
 	"scripts": {
